@@ -31,4 +31,6 @@ jobs:
           pip install --index-url https://download.pytorch.org/whl/cpu "$(grep '^torch==' requirements.txt)"
           pip install -r requirements.txt pytest
       - name: Run tests
+        env:
+          HF_HUB_OFFLINE: "1"  # tests use a stand-in model; fail on any download
         run: pytest -q
