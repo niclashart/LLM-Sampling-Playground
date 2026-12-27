@@ -11,8 +11,22 @@ from generator import (
     comparison_summary_row,
     count_usage,
     extract_token_probabilities,
+    generate,
     history_to_csv,
 )
+
+
+class TestGenerate:
+    def test_generates_a_continuation_with_the_stand_in_model(self):
+        params = SamplingParams(max_new_tokens=5, seed=42)
+
+        result = generate("Hello", params, "gpt2")
+
+        # The stand-in tokenizer is one token per byte, and its model never stops early.
+        assert result.usage == TokenUsage(prompt_tokens=5, generated_tokens=5)
+        assert len(result.tokens) == len(result.probabilities) == 5
+        assert all(0 < p <= 1 for p in result.probabilities)
+        assert result.text
 
 
 class TestBuildGenerationKwargs:

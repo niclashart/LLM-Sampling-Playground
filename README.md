@@ -77,7 +77,7 @@ python cli.py --model Qwen/Qwen2.5-0.5B --greedy "Once upon a time"
 generator.py   # UI-free core: params → generate() → text + token probabilities
 app.py         # Streamlit UI (thin skin over generator.py)
 cli.py         # Headless CLI — same seams as the app
-tests/         # Unit tests for the generation logic
+tests/         # Core and app tests, offline with a tiny stand-in model
 .github/       # CI workflow (ruff + pytest)
 ```
 
