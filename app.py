@@ -1,4 +1,5 @@
 import datetime as dt
+import html
 import time
 
 import streamlit as st
@@ -38,6 +39,35 @@ PRESETS = {
     "Focused": SamplingParams(temperature=0.5, top_k=20, top_p=0.6, repetition_penalty=1.2),
     "Deterministic (greedy)": SamplingParams(do_sample=False, repetition_penalty=1.0),
 }
+
+WHITESPACE_MARKS = {" ": "␣", "\n": "↵", "\t": "⇥", "\r": "␍"}
+
+
+def visible_whitespace(token: str) -> str:
+    """Spell out whitespace, which would otherwise be invisible in a chart label."""
+    return "".join(
+        WHITESPACE_MARKS.get(c, c.encode("unicode_escape").decode() if c.isspace() else c)
+        for c in token
+    )
+
+
+def show_output(prompt: str, continuation: str) -> None:
+    """Show the prompt followed by the continuation (in bold) as plain text.
+
+    st.text and st.markdown dedent and strip their body, so this writes escaped
+    HTML. Line breaks go in as character references: that keeps the block on one
+    line, out of reach of the same clean-up in st.html.
+    """
+
+    def plain(text: str) -> str:
+        return html.escape(text).replace("\r", "&#13;").replace("\n", "&#10;")
+
+    st.html(
+        '<div style="white-space: pre-wrap; overflow-wrap: anywhere; '
+        'border-left: 3px solid rgba(128, 128, 128, 0.4); padding-left: 0.75rem">'
+        f"{plain(prompt)}<strong>{plain(continuation)}</strong></div>"
+    )
+
 
 st.title("🎲 LLM Sampling Playground")
 st.markdown(
@@ -125,7 +155,7 @@ if st.button("🚀 Generate", type="primary"):
 
     with col_text:
         st.subheader("Generated output")
-        st.markdown(f"> {prompt}**{result.text}**")
+        show_output(prompt, result.text)
         mode = "sampling" if params.do_sample else "greedy"
         st.caption(
             f"Model: `{model_name}` · mode: {mode} · temp: {temperature} · "
@@ -144,7 +174,7 @@ if st.button("🚀 Generate", type="primary"):
         if result.probabilities:
             st.bar_chart(
                 {
-                    "token": [repr(t) for t in result.tokens],
+                    "token": [visible_whitespace(t) for t in result.tokens],
                     "probability": result.probabilities,
                 },
                 x="token",

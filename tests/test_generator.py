@@ -28,6 +28,37 @@ class TestGenerate:
         assert all(0 < p <= 1 for p in result.probabilities)
         assert result.text
 
+    def test_keeps_leading_spaces_and_line_breaks_of_the_continuation(self, model_says):
+        length = model_says(" not\n\n  to be.\n")
+
+        result = generate("Life is", SamplingParams(max_new_tokens=length, seed=1), "gpt2")
+
+        assert result.text == " not\n\n  to be.\n"
+
+    def test_keeps_spaces_before_punctuation(self, model_says, stand_in, monkeypatch):
+        _, tokenizer = stand_in
+        # Some tokenizer configs ask decode() to "tidy up" the text.
+        monkeypatch.setattr(tokenizer, "clean_up_tokenization_spaces", True)
+        monkeypatch.setattr(
+            tokenizer,
+            "clean_up_tokenization_spaces_for_bpe_even_though_it_will_corrupt_output",
+            True,
+            raising=False,
+        )
+        length = model_says(" yes , no .")
+
+        result = generate("Life is", SamplingParams(max_new_tokens=length, seed=1), "gpt2")
+
+        assert result.text == " yes , no ."
+
+
+    def test_tokens_are_readable_text(self, model_says):
+        length = model_says(" über café\n")
+
+        result = generate("Life is", SamplingParams(max_new_tokens=length, seed=1), "gpt2")
+
+        assert result.tokens == [" ", "ü", "b", "e", "r", " ", "c", "a", "f", "é", "\n"]
+
 
 class TestBuildGenerationKwargs:
     def test_sampling_mode_includes_sampling_parameters(self):
@@ -69,17 +100,18 @@ class TestBuildGenerationKwargs:
 
 
 class TestExtractTokenProbabilities:
-    def test_returns_decoded_tokens_and_probabilities(self):
-        vocab = {"Hello": 0, "world": 1, "!": 2}
-        scores = torch.log(torch.tensor([[0.7, 0.2, 0.1], [0.1, 0.6, 0.3]]))
-        scores = (scores[0].unsqueeze(0), scores[1].unsqueeze(0))
-        token_ids = torch.tensor([[0, 1]])
+    def test_returns_decoded_tokens_and_probabilities(self, stand_in):
+        _, tokenizer = stand_in
+        token_ids = torch.tensor([tokenizer.encode("Hi")])
+        steps = []
+        for picked, probability in zip(token_ids[0], [0.7, 0.6]):
+            distribution = torch.full((1, len(tokenizer)), (1 - probability) / (len(tokenizer) - 1))
+            distribution[0, picked] = probability
+            steps.append(torch.log(distribution))
 
-        tokens, probabilities = extract_token_probabilities(
-            scores, token_ids, vocab
-        )
+        tokens, probabilities = extract_token_probabilities(tuple(steps), token_ids, tokenizer)
 
-        assert tokens == ["Hello", "world"]
+        assert tokens == ["H", "i"]
         assert probabilities == pytest.approx([0.7, 0.6])
 
 

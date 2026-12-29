@@ -110,16 +110,20 @@ def build_generation_kwargs(params: SamplingParams) -> dict:
 def extract_token_probabilities(
     scores: tuple[torch.Tensor, ...],
     token_ids: torch.Tensor,
-    vocab: dict[str, int],
+    tokenizer,
 ) -> tuple[list[str], list[float]]:
-    """Turn per-step generation scores into (token strings, probabilities).
+    """Turn per-step generation scores into (token texts, probabilities).
 
     `scores` is one logits tensor per generated position, `token_ids` the
     ids the model actually picked (batch of 1). This is what powers the
     "how confident was the model at each token" chart.
+
+    Each text is the id decoded on its own, so a character split across
+    several tokens shows a replacement character per token.
     """
-    id_to_token = {i: t for t, i in vocab.items()}
-    tokens = [id_to_token[i] for i in token_ids[0].tolist()]
+    tokens = [
+        tokenizer.decode([i], clean_up_tokenization_spaces=False) for i in token_ids[0].tolist()
+    ]
     probabilities = [
         torch.softmax(step_logits[0], dim=-1)[picked].item()
         for step_logits, picked in zip(scores, token_ids[0])
@@ -207,10 +211,12 @@ def generate(prompt: str, params: SamplingParams, model_name: str) -> Generation
     )
 
     new_token_ids = output.sequences[0][inputs["input_ids"].shape[1]:]
-    text = tokenizer.decode(new_token_ids, skip_special_tokens=True).strip()
+    text = tokenizer.decode(
+        new_token_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False
+    )
 
     tokens, probabilities = extract_token_probabilities(
-        output.scores, new_token_ids.unsqueeze(0), tokenizer.get_vocab()
+        output.scores, new_token_ids.unsqueeze(0), tokenizer
     )
     return GenerationResult(
         text=text,

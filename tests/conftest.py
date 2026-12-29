@@ -20,9 +20,16 @@ from generator import load_model, load_tokenizer
 
 
 def build_stand_in_tokenizer() -> PreTrainedTokenizerFast:
-    """GPT-2's byte-level scheme without merges: one token per byte."""
+    """GPT-2's byte-level scheme: one token per byte, except for "ü" and "é".
+
+    Those two are merged into one token each, stored like in GPT-2's vocabulary
+    as the byte-level spellings "Ã¼" and "Ã©".
+    """
     alphabet = sorted(pre_tokenizers.ByteLevel.alphabet())
-    backend = Tokenizer(models.BPE(vocab={char: i for i, char in enumerate(alphabet)}, merges=[]))
+    merges = [("Ã", "¼"), ("Ã", "©")]
+    entries = [*alphabet, *("".join(pair) for pair in merges)]
+    vocab = {entry: i for i, entry in enumerate(entries)}
+    backend = Tokenizer(models.BPE(vocab=vocab, merges=merges))
     backend.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
     backend.decoder = decoders.ByteLevel()
     return PreTrainedTokenizerFast(tokenizer_object=backend, eos_token="<|endoftext|>")
@@ -63,3 +70,30 @@ def use_stand_in(monkeypatch, stand_in):
     yield
     load_model.cache_clear()
     load_tokenizer.cache_clear()
+
+
+@pytest.fixture
+def model_says(stand_in):
+    """Make the stand-in model produce exactly the given continuation."""
+    model, tokenizer = stand_in
+    hooks = []
+
+    def script(continuation: str) -> int:
+        token_ids = tokenizer.encode(continuation, add_special_tokens=False)
+        remaining = []
+
+        def force_next_token(module, args, output):
+            # One forward pass per generated token; start over for the next generation.
+            if not remaining:
+                remaining.extend(token_ids)
+            logits = torch.zeros_like(output.logits)
+            logits[..., remaining.pop(0)] = 100.0
+            output.logits = logits
+            return output
+
+        hooks.append(model.register_forward_hook(force_next_token))
+        return len(token_ids)
+
+    yield script
+    for hook in hooks:
+        hook.remove()
